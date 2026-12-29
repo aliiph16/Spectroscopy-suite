@@ -1,0 +1,213 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Spectroscopy pocket</title>
+<meta name="claude:search" content="Phone-friendly web app for photoresist spectroscopy. Overlay predicted IR, Raman, UV-Vis, XPS, valence and EUV spectra of common resist units, draw any repeat unit for instant EUV absorption and XPS peaks, simulate spin-trap EPR, and open results exported from the desktop Spectroscopy suite. Light dashboard look, dark lab look at night.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f8fafc,#0b0e14);--card:light-dark(#fff,#141a24);--line:light-dark(#dbe3ec,#2a3547);--ink:light-dark(#0f172a,#e8eef6);--soft:light-dark(#55647a,#9dabbe);--go:light-dark(#2563eb,#2dd4bf);--on:light-dark(#fff,#06231f);--tint:light-dark(#e8effd,#12302f);
+--c0:light-dark(#000,#fff);--c1:light-dark(#e60000,#ff7b72);--c2:light-dark(#0000e6,#6cb0ff);--c3:light-dark(#008000,#5fdd86);--c4:light-dark(#b000b0,#ec8cff);--c5:light-dark(#b87000,#ffc04d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,"Segoe UI",system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
+h1{font-size:32px;line-height:1.05;font-weight:600;margin:0}h2{font-size:19px;font-weight:600;margin:0 0 10px}p{margin:0 0 10px;max-width:68ch}
+main{max-width:1100px;margin:auto;padding:22px 16px}section[hidden]{display:none}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:14px}
+.scroll{overflow-x:auto;display:flex;gap:8px;scrollbar-width:none}.scroll>*{flex:none}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,input,select,.file{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:inherit;font:500 16px/1.2 inherit;font-family:inherit;padding:8px 14px}button,.file{cursor:pointer}
+button[aria-pressed=true],button[aria-current=page]{background:var(--tint);border-color:var(--go);color:var(--go)}.go{background:var(--go);color:var(--on);border-color:var(--go)}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}.soft{color:var(--soft);font-size:14px}label{display:grid;gap:4px;font-size:14px;color:var(--soft)}label input,label select{color:var(--ink);width:100%}
+.file{display:inline-flex;align-items:center;position:relative;color:var(--ink)}.file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px}.num{font-size:25px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
+svg{display:block;width:100%;touch-action:pan-y;font:13px Arial,sans-serif;fill:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--soft);font-weight:500}
+nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));z-index:9}nav button{flex:1;max-width:220px;border-color:transparent}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><main>
+
+<style>
+.item{display:grid;grid-template-columns:14px minmax(0,1fr) 92px;gap:12px;align-items:center;width:100%;text-align:left;border-radius:10px;margin-top:8px;padding:8px 12px}
+.item[aria-pressed=true]{color:var(--ink)}.dot{width:14px;height:14px;border-radius:4px;border:2px solid var(--line)}.item svg{height:38px}#read{min-height:22px;font-variant-numeric:tabular-nums}
+@media(min-width:900px){#two{display:grid;grid-template-columns:minmax(0,1fr) 340px;column-gap:16px;align-items:start}#side{grid-row:1/3;grid-column:2}}
+</style>
+<section id="spectra">
+<h1>Resist spectra</h1>
+<div class="scroll" id="techs" style="margin-top:16px" role="group" aria-label="Technique"></div>
+<div id="two"><div>
+<div class="card"><svg id="plot" role="img" aria-label="Overlaid spectra"></svg><p id="read" class="soft" role="status">Touch the plot to read values.</p>
+<div class="row"><button id="norm" aria-pressed="true">Scale to 1</button><button id="stack" aria-pressed="false">Stack</button><button id="clear" hidden>Clear measured</button><span class="file">Add measured data<input id="meas" type="file" accept=".csv,.txt,.dat,.dpt,.xy" aria-label="Add measured data"></span><button id="save" hidden>Save CSV</button></div></div>
+</div>
+<div id="side"><div class="card"><h2>Samples</h2><input id="find" type="search" placeholder="Search" aria-label="Search samples" style="width:100%"><div id="list"></div></div></div>
+<div class="card" id="tab"></div></div>
+</section>
+
+<style>#ed{height:340px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff;position:relative;touch-action:none}#shade{position:absolute;inset:0;cursor:crosshair}</style>
+<section id="quick" hidden>
+<h1>Quick check</h1><p class="soft" style="margin-top:8px">Calculated on this device, no PC needed. Vibrations, UV-Vis and DFT need the desktop app.</p>
+<div class="card"><div class="row" style="margin-bottom:10px"><select id="preset" aria-label="Start from" style="flex:1"></select></div><div id="ed"></div>
+<div class="row" style="margin-top:10px"><button id="end" aria-pressed="false">Mark a chain end</button><button id="tidy">Tidy up</button></div>
+<div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="smi" aria-label="SMILES" placeholder="Paste SMILES, * marks a chain end" style="flex:1"><button id="load">Load</button></div><p id="say" class="soft" role="status" style="margin-top:8px"></p></div>
+<div class="card"><h2>At 13.5 nm</h2><div class="grid" id="euv"></div>
+<div class="grid" style="margin-top:14px"><label>Film density (g/cm³)<input id="rho" type="number" inputmode="decimal" min="0.3" max="10" step="0.01" value="1.2"></label><label>Thickness (nm)<input id="thick" type="number" inputmode="decimal" min="1" max="5000" step="1" value="40"></label></div>
+<p class="soft" style="margin-top:10px">Sum of tabulated atomic scattering factors (CXRO). The density you type matters most.</p></div>
+<div class="card"><h2>XPS peaks</h2><div class="scroll" id="els"></div><svg id="xps" role="img" aria-label="XPS peaks" style="margin-top:10px"></svg><div id="xtab"></div><p class="soft" style="margin-top:10px">Typical values for each group, about 0.3 eV each, hydrocarbon carbon at 285.0 eV.</p></div>
+<div class="card"><h2>Spin-trap EPR</h2><div class="grid"><label>DMPO adduct<select id="adduct"></select></label><label>a(N), mT<input id="aN" type="number" inputmode="decimal" step="0.01" min="0" max="10"></label><label>a(H), mT<input id="aH" type="number" inputmode="decimal" step="0.01" min="0" max="10"></label><label>H atoms<select id="nH"><option>1</option><option>2</option></select></label><label>Line width, mT<input id="lw" type="number" inputmode="decimal" step="0.01" min="0.01" max="1" value="0.1"></label></div>
+<svg id="epr" role="img" aria-label="Simulated EPR spectrum" style="margin-top:12px"></svg><p class="soft">First derivative against field offset. Measured couplings, medians from the spin-trap database in water.</p></div>
+</section>
+
+<section id="mine" hidden>
+<h1>My results</h1>
+<div class="card"><p>In the desktop app, open <b>Saved results</b> and press <b>Save for the phone page</b>. That writes <b>Phone library.json</b> into the app folder, which OneDrive carries to your phone. Then open it here.</p>
+<div class="row"><span class="file go" style="color:var(--on)">Open Phone library.json<input id="open" type="file" accept=".json,application/json" aria-label="Open Phone library.json"></span><button id="wipe" hidden>Remove all</button></div><p id="stat" class="soft" role="status" style="margin-top:10px"></p></div>
+<div class="card"><h2>Loaded here</h2><div id="own"></div></div>
+<p class="soft" style="margin-top:14px">The starter library holds single methyl-capped units from GFN2-xTB and sTDA-xTB (three units for XPS), with a film density of 1.2 g/cm³. Use it for patterns, not absolute positions.</p>
+</section>
+</main>
+<nav aria-label="Pages"><button data-go="spectra">Spectra</button><button data-go="quick">Quick check</button><button data-go="mine">My results</button></nav>
+<script src="openchemlib.js"></script>
+<script>
+{
+const $=q=>document.querySelector(q),esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),NS="http://www.w3.org/2000/svg";
+const PRESETS={"PPG (phenyl glyoxal)":"*OC(*)C(=O)c1ccccc1",PMMA:"*CC(*)(C)C(=O)OC","ZEP-type chloroacrylate":"*CC(*)(Cl)C(=O)OC","Poly(butene sulfone)":"*CC(CC)S(*)(=O)=O","Polyphthalaldehyde":"*OC1OC(*)c2ccccc12",Polyhydroxystyrene:"*CC(*)c1ccc(O)cc1","t-BOC styrene":"*CC(*)c1ccc(OC(=O)OC(C)(C)C)cc1","Hexafluoroalcohol styrene":"*CC(*)c1ccc(C(O)(C(F)(F)F)C(F)(F)F)cc1",Polystyrene:"*CC(*)c1ccccc1","4-Iodo PPG":"*OC(*)C(=O)c1ccc(I)cc1","4-Trimethyltin styrene":"*CC(*)c1ccc([Sn](C)(C)C)cc1"};
+const ADDUCTS=[["Hydroxyl, OH", 1.49, 1.49, 1], ["Hydroperoxyl, OOH", 1.43, 1.15, 1], ["Hydrogen atom, H (two H)", 1.66, 2.25, 2], ["Methyl, CH3", 1.64, 2.34, 1], ["Phenyl", 1.59, 2.44, 1], ["Hydroxymethyl", 1.6, 2.27, 1], ["CO2 radical anion", 1.56, 1.87, 1], ["tert-Butoxyl", 1.49, 1.64, 1]];
+let base=[],own=[],on={},tech="IR",norm=true,stack=false,measured=null,db=null,downloads=null;
+
+/* ---------- one chart for every plot */
+function ticks(a,b,n){const s=(b-a)/n,p=10**Math.floor(Math.log10(s)),k=[1,2,5,10].find(m=>m*p>=s)*p,o=[];for(let v=Math.ceil(a/k)*k;v<=b+k*1e-6;v+=k)o.push(+v.toFixed(10));return o}
+function chart(svg,curves,o){
+  const W=svg.clientWidth||340,H=o.h||Math.min(430,Math.max(270,W*.68)),L=o.yt?52:14,R=10,T=10,B=46;svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.style.height=H+"px";svg.innerHTML="";
+  if(!curves.length){svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle">Pick a sample below</text>`;return null}
+  const x0=Math.min(...curves.map(c=>c.x0)),x1=Math.max(...curves.map(c=>c.x1));let lo=0,hi=0;for(const c of curves)for(const v of c.y){if(v+c.up<lo)lo=v+c.up;if(v+c.up>hi)hi=v+c.up}
+  if(o.fit){lo=Infinity;for(const c of curves)for(const v of c.y)lo=Math.min(lo,v)}
+  const pad=(hi-lo||1)*.05;lo-=pad;hi+=pad;const X=v=>L+(W-L-R)*(o.flip?(x1-v)/(x1-x0):(v-x0)/(x1-x0)),Y=v=>T+(H-T-B)*(hi-v)/(hi-lo);let h="";
+  for(const t of ticks(x0,x1,W<500?4:8))h+=`<path d="M${X(t)} ${H-B}v-6" stroke="currentColor"/><text x="${X(t)}" y="${H-B+17}" text-anchor="middle">${+t.toPrecision(6)}</text>`;
+  if(o.yt){if(!o.bare)for(const t of ticks(lo,hi,5))h+=`<path d="M${L} ${Y(t)}h6" stroke="currentColor"/><text x="${L-6}" y="${Y(t)+4}" text-anchor="end">${+t.toPrecision(3)}</text>`;h+=`<text transform="translate(13 ${T+(H-T-B)/2}) rotate(-90)" text-anchor="middle">${esc(o.yt)}</text>`}
+  if(o.nm)for(let w=380;w<750;w+=10)if(w>=x0&&w+10<=x1)h+=`<rect x="${X(w)}" y="${H-B-5}" width="${Math.abs(X(w+10)-X(w))+.5}" height="5" style="fill:hsl(${Math.max(280-280*Math.min((w-380)/270,1),0)} 80% 50%)"/>`;
+  h+=`<rect x="${L}" y="${T}" width="${W-L-R}" height="${H-T-B}" fill="none" stroke="currentColor" stroke-width="1.3"/><text x="${L+(W-L-R)/2}" y="${H-8}" text-anchor="middle">${esc(o.xt)}</text>`;
+  for(const c of curves){const n=c.y.length;let d="";for(let i=0;i<n;i++)d+=(i?"L":"M")+X(c.x0+(c.x1-c.x0)*i/(n-1)).toFixed(1)+" "+Y(c.y[i]+c.up).toFixed(1);h+=`<path d="${d}" fill="none" style="stroke:${c.color}" stroke-width="1.8" ${c.dash?'stroke-dasharray="5 4"':""}/>`}
+  svg.innerHTML=h+`<path id="${svg.id}-hair" stroke="currentColor" stroke-dasharray="3 3" visibility="hidden"/>`;
+  return {at:px=>{const u=Math.min(1,Math.max(0,(px-L)/(W-L-R)));return o.flip?x1-u*(x1-x0):x0+u*(x1-x0)},hair:v=>{const p=$(`#${svg.id}-hair`);p.setAttribute("d",`M${X(v)} ${T}V${H-B}`);p.setAttribute("visibility","visible")}}}
+const color=i=>`var(--c${i%6})`,value=(c,x)=>{const u=(x-c.x0)/(c.x1-c.x0)*(c.y.length-1);if(u<0||u>c.y.length-1)return null;const i=Math.min(Math.floor(u),c.y.length-2);return c.y[i]+(c.y[i+1]-c.y[i])*(u-i)};
+
+/* ---------- spectra */
+const all=()=>own.concat(base),here=()=>all().filter(d=>d.tech===tech);
+const ORDER=["IR","Raman","UV-Vis","Refractive index n","Energy loss","EUV absorption","XPS C","XPS O","Valence band","Phosphorescence"];
+let view=null,shown=[];
+function picked(){const h=here(),s=on[tech]||(h.length?on[tech]=(own.length?h.slice(0,2):[/PPG\)$/,/^PMMA$/].map(r=>h.find(d=>r.test(d.label))).filter(Boolean)).map(d=>d.id):[]);return s.map(i=>h.find(d=>d.id===i)).filter(Boolean)}
+function spark(y){const k=48,n=y.length/k;let d="";for(let i=0;i<k;i++){let m=0;for(let j=Math.floor(i*n);j<(i+1)*n&&j<y.length;j++)if(Math.abs(y[j])>Math.abs(m))m=y[j];d+=(i?"L":"M")+i+" "+(20-m*17).toFixed(1)}return `<svg viewBox="0 0 47 40" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="none" style="stroke:var(--go)" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`}
+function drawTechs(){const h=[...new Set(all().map(d=>d.tech))],r=t=>{const i=ORDER.indexOf(t);return i<0?99:i};h.sort((a,b)=>r(a)-r(b));if(!h.includes(tech)&&h.length)tech=h[0];
+  $("#techs").innerHTML=h.map(t=>`<button data-t="${esc(t)}" aria-pressed="${t===tech}">${esc(t)}</button>`).join("")}
+function drawList(){const w=$("#find").value.toLowerCase(),p=picked().map(d=>d.id);$("#list").innerHTML=here().filter(d=>(d.label+d.method).toLowerCase().includes(w)).map(d=>{const i=p.indexOf(d.id);return `<button class="item" data-i="${esc(d.id)}" aria-pressed="${i>=0}"><span class="dot" style="${i>=0?`background:${color(i)};border-color:${color(i)}`:""}"></span><span>${esc(d.label)}<br><span class="soft">${esc(d.method)}</span></span>${spark(d.y)}</button>`}).join("")||`<p class="soft" style="margin-top:10px">Nothing matches.</p>`}
+function drawPlot(){const p=picked(),d0=p[0],keep=["Refractive index n","EUV absorption"].includes(tech),scaled=norm&&!keep;
+  shown=p.map((d,i)=>({name:d.label,color:color(i),x0:d.x0,x1:d.x1,y:scaled?d.y:d.y.map(v=>v*d.max),up:0}));
+  const top=Math.max(...shown.map(c=>Math.max(...c.y)),0)||1;
+  if(measured&&d0){const m=measured.filter(q=>q[0]>=d0.x0&&q[0]<=d0.x1);if(m.length>2){const a=m[0][0],b=m.at(-1)[0],ys=m.map(q=>q[1]),mn=Math.min(...ys),mx=Math.max(...ys),y=[];let j=0;for(let i=0;i<500;i++){const x=a+(b-a)*i/499;while(j<m.length-2&&m[j+1][0]<x)j++;const [u,v]=m[j],[s,t]=m[j+1];y.push(((s===u?v:v+(t-v)*(x-u)/(s-u))-mn)/(mx-mn||1)*top)}shown.push({name:"Measured (scaled)",color:"var(--soft)",dash:1,x0:a,x1:b,y,up:0})}else $("#read").textContent="The measured file does not overlap this axis."}
+  if(stack)shown.forEach((c,i)=>c.up=i*top*1.08);
+  view=chart($("#plot"),shown,{xt:d0?.xt||"",yt:d0&&(d0.yt+(scaled?" (a.u.)":"")),flip:d0?.flip,nm:d0?.xt==="Wavelength (nm)"&&d0.x1>400,bare:stack,fit:tech==="Refractive index n"});
+  $("#norm").disabled=keep;$("#tab").innerHTML=p.map((d,i)=>`<h2 style="color:${color(i)};margin-top:${i?18:0}px">${esc(d.label)}</h2>${d.rows.length?`<div style="overflow-x:auto">${table(d.columns,d.rows.slice(0,8))}</div>`:""}${d.note?`<p class="soft">${esc(d.note)}</p>`:""}`).join("")||`<p class="soft">Pick a sample to see its peaks.</p>`}
+const table=(c,r)=>`<table><thead><tr>${c.map(x=>`<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${r.map(q=>`<tr>${q.map(v=>`<td>${esc(typeof v==="number"?+v.toPrecision(6):v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+function draw(){drawTechs();drawList();drawPlot()}
+$("#techs").onclick=e=>{const b=e.target.closest("button");if(b){tech=b.dataset.t;draw()}};
+$("#list").onclick=e=>{const b=e.target.closest("button");if(!b)return;const s=on[tech]=picked().map(d=>d.id),i=s.indexOf(b.dataset.i);if(i>=0)s.splice(i,1);else{if(s.length>=6)s.shift();s.push(b.dataset.i)}drawList();drawPlot()};
+$("#find").oninput=drawList;$("#norm").onclick=e=>{norm=!norm;e.target.setAttribute("aria-pressed",norm);drawPlot()};$("#stack").onclick=e=>{stack=!stack;e.target.setAttribute("aria-pressed",stack);drawPlot()};
+const touch=e=>{if(!view)return;const x=view.at(e.clientX-$("#plot").getBoundingClientRect().left);view.hair(x);$("#read").textContent=`${x.toPrecision(5)}:  `+shown.map(c=>{const v=value(c,x);return v===null?"":`${c.name} ${v.toPrecision(3)}`}).filter(Boolean).join(",  ")};
+$("#plot").onpointerdown=touch;$("#plot").onpointermove=touch;
+$("#meas").onchange=async e=>{const f=e.target.files[0];if(!f)return;const rows=(await f.text()).split(/\r?\n/).map(l=>l.trim().split(/[\s,;]+/).map(Number)).filter(r=>r.length>1&&isFinite(r[0])&&isFinite(r[1])).map(r=>[r[0],r[1]]).sort((a,b)=>a[0]-b[0]);e.target.value="";if(rows.length<3){$("#read").textContent="That file has no two columns of numbers.";return}measured=rows;$("#clear").hidden=false;$("#read").textContent=`${f.name} added, scaled to the plot.`;drawPlot()};
+$("#clear").onclick=()=>{measured=null;$("#clear").hidden=true;$("#read").textContent="Touch the plot to read values.";drawPlot()};
+$("#save").onclick=async()=>{const p=picked();if(!p.length)return;const a=Math.min(...p.map(d=>d.x0)),b=Math.max(...p.map(d=>d.x1)),q=s=>`"${String(s).replace(/"/g,'""')}"`;let t=[p[0].xt,...p.map(d=>d.label)].map(q).join(",")+"\n";for(let i=0;i<700;i++){const x=a+(b-a)*i/699;t+=[x.toPrecision(6),...p.map(d=>{const v=value(d,x);return v===null?"":(v*d.max).toPrecision(5)})].join(",")+"\n"}
+  const name=tech.replace(/\W+/g,"_")+".csv",data=new Blob(["\ufeff"+t],{type:"text/csv"});try{if(downloads)await downloads.save({filename:name,data});else{const a=document.createElement("a");a.href=URL.createObjectURL(data);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000)}}catch(err){$("#read").textContent="The file was not saved."}};
+
+/* ---------- quick check */
+const F={H:[1.008,1.0367,.033],B:[10.81,2.9691,.3816],C:[12.011,4.262,.7659],N:[14.007,5.3808,1.5945],O:[15.999,5.9721,2.7651],F:[18.9984,6.5586,4.273],Si:[28.085,.2449,.4473],P:[30.9738,3.6267,.6761],S:[32.06,4.7031,1.1295],Cl:[35.45,5.6718,1.4778],Br:[79.904,3.3696,3.057],Sn:[118.71,19.3109,23.9711],I:[126.9045,6.343,30.4673],Te:[127.6,11.278,31.1247],Sb:[121.76,20.2655,24.902],Hf:[178.486,10.5918,9.404],Zr:[91.224,11.6894,1.0703],Zn:[65.38,4.7452,10.3354]};
+const ANY=1;let shade=null,ED=null,mol=null,peaks=[],el="C";
+/* atoms with their neighbours; a chain end stands for the matching atom of the next unit */
+function read(d){const m=OCL.Molecule.fromSmiles(d.toIsomericSmiles().replace(/\[\*\]|\*/g,"[Xe]")),n=m.getAllAtoms(),star=i=>m.getAtomicNo(i)===54,ends=[...Array(n).keys()].filter(star); /* xenon stands in for a chain end */
+  m.setFragment(false);m.ensureHelperArrays(OCL.Molecule.cHelperRings); /* fragments carry no hydrogens */
+  if(ends.length!==0&&ends.length!==2)throw Error(`A repeat unit needs two chain ends. This drawing has ${ends.length}.`);
+  if(ends.some(i=>m.getAllConnAtoms(i)!==1))throw Error("Each chain end needs exactly one bond.");
+  const across={};if(ends.length)ends.forEach((e,k)=>across[e]=m.getConnAtom(ends[1-k],0));const count={},A=[];
+  const S=i=>({s:m.getAtomLabel(i),q:m.getAtomCharge(i)});
+  for(let i=0;i<n;i++){if(star(i))continue;const a=S(i);if(!F[a.s])throw Error(`No data for ${a.s}.`);a.h=m.getAllHydrogens(i);a.ar=m.isAromaticAtom(i);a.nb=[];for(let k=0;k<m.getAllConnAtoms(i);k++){const j=m.getConnAtom(i,k);a.nb.push({j:star(j)?across[j]:j,o:m.getConnBondOrder(i,k)})}count[a.s]=(count[a.s]||0)+1;if(a.h)count.H=(count.H||0)+a.h;A[i]=a}
+  return {A,count,ends:ends.length}}
+function table1({A}){const out=new Map(),put=(l,b,n)=>{const k=l+n;out.has(k)?out.get(k)[3]++:out.set(k,[l,n,b,1])};
+  const N=(a,s,o)=>a.nb.filter(b=>A[b.j].s===s&&(!o||b.o===o)).length,co=j=>A[j].s==="C"&&A[j].nb.some(b=>A[b.j].s==="O"&&b.o===2),so2=j=>A[j].s==="S"&&N(A[j],"O",2)>1;
+  for(const a of A){if(!a)continue;const s=a.s,deg=a.nb.length+a.h,sat=deg===4,dO=N(a,"O",2),nO=N(a,"O"),near=f=>a.nb.some(b=>f(b.j));
+    if(s==="C"){const f=N(a,"F"),t=!a.ar&&deg===3;
+      if(sat&&f>2)put("C 1s",292.7,"CF3");else if(sat&&f===2)put("C 1s",290.8,"CF2");else if(sat&&f)put("C 1s",288,"CF");
+      else if(t&&dO&&nO>2)put("C 1s",290.4,"carbonate C");else if(t&&dO&&nO===2)put("C 1s",289,"O–C=O");else if(t&&dO&&N(a,"N"))put("C 1s",288.1,"N–C=O");else if(t&&dO)put("C 1s",287.9,"C=O");
+      else if(sat&&nO>1)put("C 1s",287.9,"O–C–O");else if(a.ar&&nO)put("C 1s",286.3,"aromatic C–O");else if(sat&&nO)put("C 1s",286.5,"C–O");
+      else if(N(a,"Cl"))put("C 1s",287,"C–Cl");else if(N(a,"Br"))put("C 1s",286.2,"C–Br");else if(N(a,"I"))put("C 1s",285.6,"C–I");else if(N(a,"N"))put("C 1s",286,"C–N");
+      else if(near(so2))put("C 1s",285.7,"C–SO2");else if(N(a,"S"))put("C 1s",285.4,"C–S");else if(N(a,"Sn")||N(a,"Si"))put("C 1s",284.5,"C–metal");
+      else if(a.ar)put("C 1s",284.7,"aromatic C");else put("C 1s",285,"C–C / C–H")}
+    else if(s==="O"){const dbl=a.nb.some(b=>b.o===2),x=a.nb[0]?.j,ar=near(j=>A[j].ar);
+      if(!dbl&&deg===2&&!a.h&&near(co))put("O 1s",533.6,"ester O–C");else if(dbl&&co(x)&&A[x].nb.some(b=>A[b.j].s==="O"&&b.o===1))put("O 1s",532.2,"ester C=O");else if(dbl&&A[x].s==="S")put("O 1s",532,"S=O");else if(dbl&&A[x].s==="C")put("O 1s",532.3,"C=O");
+      else if(a.h&&ar)put("O 1s",533.4,"phenol O–H");else if(a.h)put("O 1s",532.9,"O–H");else if(ar)put("O 1s",533.3,"aryl ether");else put("O 1s",532.7,"C–O–C")}
+    else if(s==="N")a.q>0?put("N 1s",401.7,"N+"):near(co)?put("N 1s",400,"amide N"):put("N 1s",399.5,"amine or ring N");
+    else if(s==="F")near(j=>N(A[j],"F")>2)?put("F 1s",688.6,"CF3"):put("F 1s",687.5,"C–F");
+    else if(s==="S")N(a,"O",2)>1?put("S 2p",167.8,"SO2"):a.q>0?put("S 2p",166.3,"sulfonium"):put("S 2p",163.9,"thioether");
+    else{const o={Cl:["Cl 2p",200.4,"C–Cl"],I:["I 3d5/2",620.7,"C–I"],Sn:["Sn 3d5/2",486,"C–Sn"],Si:["Si 2p",101,"Si"],Br:["Br 3d",70.5,"C–Br"],P:["P 2p",132.9,"P"]}[s];if(o)put(...o)}}
+  return [...out.values()]}
+const voigt=(x,w=1.1,l=.15)=>{const t=w+l,e=l/t;return (1-e)*2*Math.sqrt(Math.LN2/Math.PI)/t*Math.exp(-4*Math.LN2*(x/t)**2)+e*t/(2*Math.PI)/(x*x+t*t/4)};
+function euv(c,rho){let M=0,a=0,b=0;for(const s in c){M+=c[s]*F[s][0];a+=c[s]*F[s][1];b+=c[s]*F[s][2]}const k=2.8179403e-13*13.5e-7**2/(2*Math.PI)*rho*6.02214076e23/M;return {d:a*k,b:b*k,mu:4*Math.PI*b*k/13.5*1000,M}}
+function drawQuick(){if(!mol)return;const rho=+$("#rho").value,t=+$("#thick").value;
+  if(rho>0&&t>0){const e=euv(mol.count,rho),f=Object.keys(mol.count).sort().map(s=>s+(mol.count[s]>1?mol.count[s]:"")).join("");$("#euv").innerHTML=[["Absorption",e.mu.toFixed(2)+" /µm"],[`Absorbed in ${t} nm`,(100*(1-Math.exp(-e.mu*t/1000))).toFixed(1)+"%"],["β",e.b.toFixed(4)],["n = 1 − δ",(1-e.d).toFixed(4)],[mol.ends?"Repeat unit":"Molecule",f]].map(([a,b])=>`<div><div class="soft">${a}</div><div class="num" style="overflow-wrap:anywhere">${b}</div></div>`).join("")}
+  const E=[...new Set(peaks.map(p=>p[0].split(" ")[0]))];if(!E.includes(el))el=E[0];$("#els").innerHTML=E.map(e=>`<button data-e="${e}" aria-pressed="${e===el}">${e}</button>`).join("");
+  const p=peaks.filter(q=>q[0].split(" ")[0]===el).sort((a,b)=>a[2]-b[2]);if(!p.length){$("#xps").innerHTML="";$("#xtab").innerHTML="";return}
+  const so={"S 2p":1.18,"Cl 2p":1.6,"Si 2p":.61,"P 2p":.86}[p[0][0]],L=[];for(const q of p)so?L.push([q[2],q[3]*2/3],[q[2]+so,q[3]/3]):L.push([q[2],q[3]]);
+  const a=Math.min(...L.map(l=>l[0]))-3,b=Math.max(...L.map(l=>l[0]))+3,y=Array.from({length:400},(_,i)=>L.reduce((s,l)=>s+l[1]*voigt(a+(b-a)*i/399-l[0]),0)),m=Math.max(...y);
+  chart($("#xps"),[{x0:a,x1:b,y:y.map(v=>v/m),up:0,color:"var(--c0)"}],{xt:"Binding energy (eV)",flip:true,h:230});$("#xtab").innerHTML=table(["Group","Energy (eV)","Atoms"],p.map(q=>[q[1],q[2].toFixed(1),q[3]]))}
+$("#els").onclick=e=>{const b=e.target.closest("button");if(b){el=b.dataset.e;drawQuick()}};
+function drawEpr(){const n=+$("#aN").value||0,h=+$("#aH").value||0,w=Math.max(+$("#lw").value||.1,.01),two=+$("#nH").value===2,half=Math.max(n+h*(two?1:.5)+8*w,1),L=[];for(const a of [-1,0,1])for(const b of !h?[0]:two?[-1,0,0,1]:[-.5,.5])L.push(a*n+b*h);
+  const y=Array.from({length:900},(_,i)=>{const x=-half+2*half*i/899;let s=0;for(const p of L){const d=x-p,g=w/2;s+=-d/g**2*Math.exp(-d*d/(2*g*g))/(g*2.5066)*.5-d*g*1.7320508/Math.PI/(d*d+3*g*g)**2}return s}),m=Math.max(...y.map(Math.abs))||1;chart($("#epr"),[{x0:-half,x1:half,y:y.map(v=>v/m),up:0,color:"var(--c0)"}],{xt:"Field offset (mT)",h:230})}
+$("#adduct").innerHTML=ADDUCTS.map((a,i)=>`<option value="${i}">${esc(a[0])}</option>`).join("");const setAdduct=()=>{const a=ADDUCTS[$("#adduct").value];$("#aN").value=a[1];$("#aH").value=a[2];$("#nH").value=a[3];drawEpr()};$("#adduct").onchange=setAdduct;for(const i of ["aN","aH","nH","lw"])$("#"+i).oninput=drawEpr;for(const i of ["rho","thick"])$("#"+i).oninput=drawQuick;
+const say=t=>$("#say").textContent=t;let timer;
+function changed(){redraw();clearTimeout(timer);timer=setTimeout(()=>{try{const m=ED.getMolecule().getCompactCopy();if(!m.getAllAtoms())return say("Nothing is drawn yet.");mol=read(m);peaks=table1(mol);say(mol.ends?"Repeat unit with two chain ends.":"No chain ends, so this is a single molecule.");drawQuick()}catch(e){say(e.message||"This drawing could not be read.")}},250)}
+{const write=CanvasRenderingContext2D.prototype.fillText;CanvasRenderingContext2D.prototype.fillText=function(t,...r){if(t==="unknown chirality"||t==="?")return;return write.call(this,t,...r)}}
+/* chain ends: which atoms they are, a level backbone, and ( )n drawn over the editor */
+function endsOf(m){m.ensureHelperArrays(OCL.Molecule.cHelperNeighbours);const n=q=>(q.toIsomericSmiles().match(/\*/g)||[]).length,all=n(m),o=[];if(all)for(let i=0;i<m.getAllAtoms()&&o.length<all;i++){if(m.getAllConnAtoms(i)>1)continue;const c=m.getCompactCopy();c.setFragment(true);c.setAtomQueryFeature(i,ANY,false);if(n(c)<all)o.push(i)}return o}
+function level(m){let e=endsOf(m);if(e.length!==2)return m;m.ensureHelperArrays(OCL.Molecule.cHelperRings);const kind=i=>{const n=m.getConnAtom(i,0);return [m.getAtomicNo(n)===6?1:0,m.getAllConnAtoms(n)]},[p,q]=e.map(kind);if(p[0]>q[0]||p[0]===q[0]&&p[1]>q[1])e=[e[1],e[0]];
+  const N=m.getAllAtoms(),X=i=>m.getAtomX(i),Y=i=>m.getAtomY(i),put=(i,x,y)=>{m.setAtomX(i,x);m.setAtomY(i,y)},near=i=>[...Array(m.getAllConnAtoms(i)).keys()].map(k=>m.getConnAtom(i,k)),from={[e[0]]:-1},todo=[e[0]];
+  while(todo.length){const i=todo.shift();for(const j of near(i))if(!(j in from)){from[j]=i;todo.push(j)}}const path=[];for(let i=e[1];i!==-1;i=from[i])path.unshift(i);
+  if(path.some(i=>m.isRingAtom(i))){const [l,r]=e,t=-Math.atan2(Y(r)-Y(l),X(r)-X(l)),c=Math.cos(t),s=Math.sin(t),P=[...Array(N).keys()].map(i=>[c*X(i)-s*Y(i),s*X(i)+c*Y(i)]),y0=P[l][1],f=P.reduce((q,p)=>q+p[1]-y0,0)>0?-1:1;P.forEach((p,i)=>put(i,p[0],y0+f*(p[1]-y0)));return m}
+  const L=Math.hypot(X(path[1])-X(path[0]),Y(path[1])-Y(path[0])),on=new Set(path),arm=(i,r)=>{const S=[r],seen=new Set([i,r]);for(const a of S)for(const j of near(a))if(!seen.has(j)){seen.add(j);S.push(j)}return S},arms=path.map(i=>near(i).filter(j=>!on.has(j)).map(j=>arm(i,j)).sort((a,b)=>b.length-a.length)),
+    w=k=>arms.reduce((s,a,i)=>s+(i%2===k?a.reduce((t,b)=>t+b.length,0):0),0),up=w(0)>w(1)?0:1,old=[...Array(N).keys()].map(i=>[X(i),Y(i)]);
+  path.forEach((i,k)=>{const x=k*L*.866,high=k%2===up,y=high?-L/4:L/4;put(i,x,y);const A=arms[k],dirs=A.length>1?[-Math.PI/2,Math.PI/2]:[high?-Math.PI/2:Math.PI/2];A.forEach((g,n)=>{const [u,v]=old[i],[a,b]=old[g[0]],t=dirs[n]-Math.atan2(b-v,a-u),c=Math.cos(t),s=Math.sin(t);for(const j of g){const [f,h]=old[j];put(j,x+c*(f-u)-s*(h-v),y+s*(f-u)+c*(h-v))}})});return m}
+function spots(m){const c=[...$("#ed").firstElementChild.shadowRoot.querySelectorAll("canvas")].at(-1).getBoundingClientRect(),h=$("#ed").getBoundingClientRect(),z=devicePixelRatio||1;return i=>[m.getAtomX(i)/z+c.left-h.left-$("#ed").clientLeft,m.getAtomY(i)/z+c.top-h.top-$("#ed").clientTop]}
+function brackets(){$("#over")?.remove();const m=ED.getMolecule().getCompactCopy(),e=endsOf(m),mark=!!shade;if(!mark&&e.length!==2)return;const at=spots(m);let h="";
+  if(e.length===2){const P=e.map(i=>{const [x,y]=at(i),[u,v]=at(m.getConnAtom(i,0)),d=Math.hypot(x-u,y-v)||1;return {x,y,ux:(x-u)/d,uy:(y-v)/d,mx:(x+u)/2,my:(y+v)/2,d}});
+    for(const p of P){const k=Math.max(p.d*1.05,20),b=p.d*.32,[ux,uy]=Math.abs(p.ux)>.7?[Math.sign(p.ux),0]:Math.abs(p.uy)>.7?[0,Math.sign(p.uy)]:[p.ux,p.uy],q=(s,t)=>`${(p.mx-uy*s+ux*t).toFixed(1)} ${(p.my+ux*s+uy*t).toFixed(1)}`;h+=`<circle cx="${p.x}" cy="${p.y}" r="8.5" fill="#fff"/><path d="M${(p.mx).toFixed(1)} ${(p.my).toFixed(1)}L${(p.x+p.ux*2).toFixed(1)} ${(p.y+p.uy*2).toFixed(1)}" stroke="#000" stroke-width="1.3"/><path d="M${q(-k,-b*.5)}Q${q(0,b)} ${q(k,-b*.5)}" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round"/>`}
+    const r=P[0].x>P[1].x?P[0]:P[1],k=Math.max(r.d*1.05,20);h+=`<text x="${r.mx+6}" y="${r.my+k+8}" font="Arial" font-family="Arial" font-style="italic" font-size="17">n</text>`}
+  if(mark)for(let i=0;i<m.getAllAtoms();i++)if(m.getAllConnAtoms(i)===1){const [x,y]=at(i),on=e.includes(i);h+=`<circle cx="${x}" cy="${y}" r="13" fill="${on?"#2563eb":"none"}" fill-opacity=".25" stroke="#2563eb" stroke-width="2"/>`}
+  $("#ed").insertAdjacentHTML("beforeend",`<svg id="over" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:block;z-index:3">${h}</svg>`)}
+let guarded=false;function guard(){if(guarded)return;guarded=true;$("#ed").addEventListener("pointerdown",()=>{if(!shade)$("#over")?.remove()},true);for(const t of ["pointerup","pointercancel"])addEventListener(t,()=>setTimeout(redraw,60),true);addEventListener("resize",()=>setTimeout(redraw,120))}
+const redraw=()=>requestAnimationFrame(()=>{try{brackets()}catch(e){$("#over")?.remove()}});
+function put(m){m.setFragment(true);ED.setMolecule(m);ED.moleculeChanged();changed()}
+function text(s){try{const m=OCL.Molecule.fromSmiles(s);m.inventCoordinates();put(level(m))}catch(e){say("That text is not a valid SMILES.")}}
+function editor(){if(ED)return;ED=new OCL.CanvasEditor($("#ed"),{initialMode:"molecule",initialFragment:true});ED.setOnChangeListener(e=>{if(e.type==="molecule")changed()});guard();text(PRESETS[$("#preset").value])}
+$("#preset").innerHTML=Object.keys(PRESETS).map(k=>`<option>${esc(k)}</option>`).join("");$("#preset").onchange=e=>text(PRESETS[e.target.value]);
+$("#load").onclick=()=>{const t=$("#smi").value.trim();if(t)text(t)};$("#smi").onkeydown=e=>{if(e.key==="Enter")$("#load").click()};$("#tidy").onclick=()=>{const m=ED.getMolecule().getCompactCopy();m.inventCoordinates();put(level(m))};
+const stop=()=>{redraw();shade?.remove();shade=null;$("#end").setAttribute("aria-pressed","false")};
+$("#end").onclick=()=>{if(shade){stop();return changed()}$("#end").setAttribute("aria-pressed","true");shade=document.createElement("div");shade.id="shade";$("#ed").append(shade);say("Tap a circled atom to make it a chain end. A blue one is an end already, tap it to undo.");redraw();
+  shade.onclick=e=>{const c=[...$("#ed").firstElementChild.shadowRoot.querySelectorAll("canvas")].at(-1).getBoundingClientRect(),z=devicePixelRatio||1,m=ED.getMolecule().getCompactCopy();m.ensureHelperArrays(OCL.Molecule.cHelperNeighbours);let best=-1,d=24;for(let i=0;i<m.getAllAtoms();i++){const q=Math.hypot(m.getAtomX(i)/z+c.left-e.clientX,m.getAtomY(i)/z+c.top-e.clientY);if(q<d){d=q;best=i}}
+    if(best<0)return say("No atom there. Tap closer to the end of a bond.");if(m.getAllConnAtoms(best)!==1)return say("The chain end must be the last atom of a branch.");const was=endsOf(m).includes(best);m.setAtomicNo(best,6);m.setAtomCharge(best,0);m.setAtomQueryFeature(best,ANY,!was);stop();put(m)}};
+
+/* ---------- my results: kept in the page's private store when signed in, otherwise until the page closes */
+const good=d=>d&&["id","label","method","tech","xt","yt"].every(k=>typeof d[k]==="string")&&[d.x0,d.x1,d.max].every(Number.isFinite)&&d.x1>d.x0&&Array.isArray(d.y)&&d.y.length>1&&d.y.length<5001&&d.y.every(Number.isFinite)&&Array.isArray(d.rows)&&d.rows.every(Array.isArray)&&Array.isArray(d.columns);
+const key=id=>"r"+[...id].reduce((h,c)=>(Math.imul(h,31)+c.codePointAt(0))>>>0,7).toString(36)+id.replace(/[^A-Za-z0-9]/g,"");
+function drawOwn(){const by={};for(const d of own)(by[d.label+" · "+d.method]??=[]).push(d.tech);const k=Object.keys(by);$("#own").innerHTML=k.length?table(["Sample","Spectra"],k.map(n=>[n,by[n].join(", ")])):`<p class="soft">Nothing yet. The Spectra page shows the starter library until you add your own.</p>`;$("#wipe").hidden=!own.length}
+$("#open").onchange=async e=>{const f=e.target.files[0];if(!f)return;const stat=t=>$("#stat").textContent=t;
+  try{const j=JSON.parse(await f.text());if(j.format!=="spectroscopy-suite-phone-1")throw 0;const L=j.items.filter(good);if(!L.length)throw 0;const ids=new Set(L.map(d=>d.id));own=L.concat(own.filter(d=>!ids.has(d.id)));on={};drawOwn();draw();stat(`${L.length} spectra added.`);
+    if(db){let n=0;try{for(const d of L){await db.doc("library/"+key(d.id)).set({json:JSON.stringify(d)});stat(`Saving ${++n} of ${L.length}`)}stat(`${L.length} spectra added and saved${db.local?" on this device.":". They will be here on your other devices too."}`)}catch(x){stat(`${L.length} spectra added, but only ${n} could be saved. The rest stay until you close the page.`)}}else stat(`${L.length} spectra added. They stay until you close the page.`)}
+  catch(x){stat("This is not a Phone library.json file from the desktop app.")}e.target.value=""};
+let sure=0;$("#wipe").onclick=async e=>{if(Date.now()-sure>4000){sure=Date.now();e.target.textContent="Tap again to remove";setTimeout(()=>e.target.textContent="Remove all",4000);return}sure=0;const L=own;own=[];on={};drawOwn();draw();$("#stat").textContent="Removed from this page. The files on your PC are untouched.";if(db)try{for(const d of L)await db.doc("library/"+key(d.id)).delete()}catch(x){$("#stat").textContent="Some could not be removed from storage. Try again."}};
+
+/* ---------- start */
+const VIEWS=["spectra","quick","mine"];
+function show(){const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):"spectra";for(const s of VIEWS)$("#"+s).hidden=s!==v;document.querySelectorAll("nav button").forEach(b=>b.dataset.go===v?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"));if(v==="quick"){editor();drawQuick();drawEpr()}if(v==="spectra")drawPlot();scrollTo(0,0)}
+document.querySelector("nav").onclick=e=>{const b=e.target.closest("button");if(b){if(location.hash.slice(1)===b.dataset.go)show();else location.hash=b.dataset.go}};addEventListener("hashchange",show);
+drawOwn();setAdduct();show();let wide=0;const ro=new ResizeObserver(()=>{if(innerWidth===wide)return;wide=innerWidth;if(!$("#spectra").hidden)drawPlot();if(!$("#quick").hidden){drawQuick();drawEpr()}});ro.observe(document.body);
+fetch("library.json").then(r=>r.json()).then(j=>{base=j.filter(good);draw()}).catch(()=>{$("#read").textContent="The starter library did not load. Reload the page to try again."});
+/* outside Claude the browser itself keeps the results, on this device only */
+function shelf(){const open=()=>new Promise((y,n)=>{const r=indexedDB.open("spectroscopy",1);r.onupgradeneeded=()=>r.result.createObjectStore("library");r.onsuccess=()=>y(r.result);r.onerror=()=>n(r.error)}),run=async(mode,f)=>{const d=await open();return new Promise((y,n)=>{const t=d.transaction("library",mode),q=f(t.objectStore("library"));t.oncomplete=()=>{d.close();y(q.result)};t.onerror=()=>{d.close();n(t.error)}})};
+  return {local:true,doc:p=>({set:v=>run("readwrite",s=>s.put(v.json,p)),delete:()=>run("readwrite",s=>s.delete(p))}),collection:()=>({get:async()=>({docs:(await run("readonly",s=>s.getAll())).map(json=>({data:()=>({json})}))})})}}
+(async()=>{if(!window.claude?.use){$("#save").hidden=false;if(!window.indexedDB)return;db=shelf();try{const s=await db.collection("library").get();own=s.docs.map(d=>{try{return JSON.parse(d.data().json)}catch(x){return null}}).filter(good);if(own.length){on={};drawOwn();draw()}}catch(x){db=null}return}claude.use("downloads").then(d=>{downloads=d;$("#save").hidden=!d});db=await claude.use("db");if(!db)return;try{const s=await db.collection("library").get(),L=s.docs.map(d=>{try{return JSON.parse(d.data().json)}catch(x){return null}}).filter(good),ids=new Set(own.map(d=>d.id));if(L.length){own=own.concat(L.filter(d=>!ids.has(d.id)));on={};drawOwn();draw()}}catch(x){}})();
+}
+</script><script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script></body></html>
