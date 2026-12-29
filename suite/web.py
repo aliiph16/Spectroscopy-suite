@@ -1,6 +1,6 @@
 """The public web version: programs the free server lacks, and limits that keep it alive for everyone."""
 from __future__ import annotations
-import hashlib, os, tarfile, tempfile, urllib.request
+import hashlib, json, os, tarfile, tempfile, urllib.request
 from pathlib import Path
 import streamlit as st
 from .core import Tier
@@ -16,8 +16,10 @@ FILES = [                                                           # address, w
     (f"{R}/.param_stda1.xtb", STDA / ".param_stda1.xtb", "51932398d21887a846b5e3d8c7b0039594db0f2ee0bf9846313a3440fe0856e3"),
     (f"{R}/.param_stda2.xtb", STDA / ".param_stda2.xtb", "070c732715329a961780e6e3f14bc316db8a25b9579bf2605d47efa8917b8323"),
 ]
-SPEED = {Tier.FAST: "Fast, seconds to minutes", Tier.LOCAL_DFT: "DFT, molecules up to 16 atoms"}
-MOST = {Tier.FAST: 120, Tier.LOCAL_DFT: 16}                          # atoms
+SPEED = {Tier.FAST: "Fast, seconds to minutes", Tier.LOCAL_DFT: "DFT, within the limits of this server"}
+# Most atoms per DFT technique, from measured time and memory on two cores. The server has 2.7 GB for everyone together.
+DFT = dict(ups=60, xes=60, uvvis=26, nk=26, eels=26, nmr=0)
+FAST_MOST, DFT_MOST = 120, 16                                       # everything not named above
 
 
 def ready() -> bool:
@@ -49,11 +51,31 @@ def theme() -> None:
         st.rerun()
 
 
-def too_big(tier: Tier, sp) -> bool: return sp is not None and len(sp.symbols) > MOST[tier]
+def most(key: str, tier: Tier) -> int: return FAST_MOST if tier == Tier.FAST else DFT.get(key, DFT_MOST)
 
 
-def advice(tier: Tier, sp, units: int) -> str:
+def blocked(key: str, tier: Tier, sp) -> str:
+    if sp is None: return ""
+    if most(key, tier) == 0: return "Needs too much memory here"
+    return f"Up to {most(key, tier)} atoms here" if len(sp.symbols) > most(key, tier) else ""
+
+
+def too_big(tier: Tier, sp) -> bool: return sp is not None and len(sp.symbols) > (FAST_MOST if tier == Tier.FAST else DFT_MOST)
+
+
+def advice(tier: Tier, sp, units: int, published: bool) -> str:
     n = len(sp.symbols)
-    if tier == Tier.LOCAL_DFT: return (f"DFT on this free server is for small molecules, up to {MOST[tier]} atoms, and this model has {n}. Use the fast methods here, "
-                                       "or draw a small molecule with the group you care about. The version you install on your own computer has no limit.")
-    return f"This model has {n} atoms, and the free server stops at {MOST[tier]}. " + ("Use a shorter sequence in box 2." if units > 1 else "Draw a smaller model.")
+    if tier == Tier.FAST: return f"This model has {n} atoms, and the free server stops at {FAST_MOST}. " + ("Use a shorter sequence in box 2." if units > 1 else "Draw a smaller model.")
+    return (f"This model has {n} atoms, so some DFT methods are off on this free server. " + ("**Set Sequence to A** in box 2 to calculate a single unit, which turns more of them on. " if units > 1 and n > 26 else "")
+            + ("Ready-made DFT results are under **Saved results**. " if published else "") + "The fast methods work for all of it.")
+
+
+def library(into: Path) -> dict[str, str]:
+    """Results the owner of the app published in the folder "library": id -> name. They are put where the app looks for finished work."""
+    out = {}
+    for f in sorted((Path(__file__).resolve().parent.parent / "library").glob("*.json")):
+        try: out[f.stem] = json.loads(f.read_text(encoding="utf-8"))["calc"]["label"]
+        except (ValueError, KeyError): continue
+        into.mkdir(parents=True, exist_ok=True)
+        if not (into / f.name).exists(): (into / f.name).write_bytes(f.read_bytes())
+    return out

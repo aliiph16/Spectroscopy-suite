@@ -1,7 +1,7 @@
 """Start file of the public web version. The same app as app.py, with the limits of a free shared server."""
 import os
-os.environ.update(SUITE_WEB="1", SUITE_THREADS="2", SUITE_MAX_SECONDS="1200", SUITE_MEMORY_MB="900", SUITE_KILL_MB="1700", SUITE_RESULTS="/tmp/spectroscopy_suite_results")
-import hashlib, html, os, platform, secrets, subprocess, time
+os.environ.update(SUITE_WEB="1", SUITE_THREADS="2", SUITE_MAX_SECONDS="2700", SUITE_MEMORY_MB="900", SUITE_KILL_MB="1900", SUITE_RESULTS="/tmp/spectroscopy_suite_results")
+import hashlib, html, os, platform, secrets, shutil, subprocess, time
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -26,6 +26,7 @@ from ftir_predictor.spectrum import read_experimental
 
 RESULTS = Path(os.environ.get("SUITE_RESULTS") or HERE / "results")            # the installed app keeps results outside its own folder
 PHONE = (RESULTS if os.environ.get("SUITE_RESULTS") else HERE) / "Phone library.json"
+LIBRARY = (RESULTS if os.environ.get("SUITE_RESULTS") else HERE / "Web version") / "library"
 COLORS = ["#000000", "#e60000", "#0000e6", "#008000", "#b000b0", "#d08000", "#008b8b", "#7a4a1e"]     # Origin order
 SHORT = {Tier.FAST: "Fast", Tier.LOCAL_DFT: "DFT", Tier.HPC: "HPC DFT"}
 
@@ -71,6 +72,7 @@ if CODE and not st.session_state.get("inside"):
     st.stop()
 
 M, S = manager(), st.session_state
+READY_MADE = web.library(RESULTS / "calculations") if WEB else {}
 S.setdefault("series", []); S.setdefault("mine", {})               # calculation id -> name given in this browser window
 ME = id(S.mine) if not WEB else S.setdefault("who", secrets.token_hex(8))
 if "engine" not in S:
@@ -229,13 +231,12 @@ def build_page():
         for i in S.pop("incoming", []):
             c = M.calcs[i]; add(c, feeds(c.method, c.tier, c.options), c.label, c.density)
 
-        if WEB and web.too_big(tier, sp): st.warning(web.advice(tier, sp, len(pattern) if kind == "polymer" else 1))
+        if WEB and web.too_big(tier, sp): st.info(web.advice(tier, sp, len(pattern) if kind == "polymer" else 1, bool(READY_MADE)))
         picked, cols = [], st.columns(3)
         for i, t in enumerate(T.ALL):
             reason = T.blocked(t, tier, sp)
             if not reason and tier == Tier.FAST and t.methods[tier].where == "dft" and not mode: reason = "Needs the DFT programs."
-            if not reason and WEB and web.too_big(tier, sp): reason = "Too large here"
-            if not reason and WEB and t.key == "nmr": reason = "Needs more memory than this server has"
+            if not reason and WEB: reason = web.blocked(t.key, tier, sp)
             key = f"t_{t.key}_{int(tier)}"
             if reason: S[key] = False
             if cols[i % 3].checkbox(f"**{t.name}**  \n:gray[{reason or T.method(t, tier, sp).label}]", key=key, disabled=bool(reason), help=f"{t.tells} {t.trust}"): picked.append(t)
@@ -537,9 +538,11 @@ def thumbnail(id): return phone.spark(M.load(id))
 
 
 def saved_page():
-    old = [dict(d, label=S.mine[d["id"]]) for d in M.saved() if d["id"] in S.mine] if WEB else M.saved()        # visitors see only their own
+    old = M.saved()
+    if WEB: old = [dict(d, label=S.mine.get(d["id"]) or READY_MADE[d["id"]]) for d in old if d["id"] in S.mine or d["id"] in READY_MADE]     # visitors see only their own, and what the owner published
     with card("saved"):
         st.subheader(f"Saved results ({len(old)})")
+        if READY_MADE: st.caption(f"{len(READY_MADE)} of these are ready-made. Tick them and add them to the comparison.")
         if not old: st.caption("Finished calculations from this visit appear here." if WEB else "Every finished calculation is kept here."); return
         word = st.text_input("Search", placeholder="name, method or technique").lower()
         rows = []
@@ -550,11 +553,15 @@ def saved_page():
         ev = st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", row_height=48, column_order=["Sample", "Spectrum", "Techniques", "Method"], on_select="rerun", selection_mode="multi-row",
                           column_config={"Spectrum": st.column_config.LineChartColumn(width="medium")}, key="pick" + word)
         pick = [rows[i]["id"] for i in ev.selection.rows if i < len(rows)]
-        c1, c2, _ = st.columns(3)
+        c1, c2, c3 = st.columns(3)
         if c1.button("Add to the comparison", type="primary", disabled=not pick, width="stretch"):
             for i in pick:
                 c = M.load(i); el = c.options.get("element"); add(c, [f"nexafs:{el}"] if el else feeds(c.method, c.tier, c.options), S.mine.get(i, c.label), c.density)
             S.go = True; st.rerun()
+        if not WEB and c3.button("Publish to the web version", disabled=not pick, width="stretch", help=f"Copies the ticked results to {LIBRARY}. Upload that folder to your GitHub repository, and everyone with the link can open them."):
+            LIBRARY.mkdir(parents=True, exist_ok=True)
+            for i in pick: shutil.copyfile(RESULTS / "calculations" / f"{i}.json", LIBRARY / f"{i}.json")
+            st.success(f"{len(pick)} result(s) copied to {LIBRARY}. They become public once you upload that folder to GitHub.")
         if not WEB and c2.button("Save for the phone page", width="stretch", help=f"Writes {PHONE}. Put it where your phone can reach it, then open it in the phone page."):
             dens = {i: s["density"] for s in S.series for i in s["calcs"].values()}
             n = phone.export([(M.load(i), dens.get(i) or M.load(i).density) for i in (pick or [r["id"] for r in rows])], PHONE)
