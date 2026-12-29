@@ -1,0 +1,25 @@
+{
+ "nexafs": {
+  "def2-svp:C": 2.43,
+  "def2-svp:N": 2.31,
+  "def2-svp:O": 2.77,
+  "def2-tzvp:C": 2.46,
+  "def2-tzvp:N": 2.3,
+  "def2-tzvp:O": 2.66
+ },
+ "core": {
+  "def2-svp:C": 10.9,
+  "def2-svp:N": 13.13,
+  "def2-svp:O": 15.74,
+  "def2-tzvp:C": 11.28,
+  "def2-tzvp:N": 13.35,
+  "def2-tzvp:O": 15.92
+ },
+ "nmr": {
+  "pcsseg-1:H": 31.72,
+  "pcsseg-1:C": 186.92,
+  "pcsseg-1:Si": 349.15,
+  "pcsseg-1:N": -133.16,
+  "pcsseg-1:F": 170.93
+ }
+}

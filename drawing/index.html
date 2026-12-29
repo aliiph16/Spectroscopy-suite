@@ -1,0 +1,64 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Draw a structure</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff;color:#14181d;font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+#shade{position:absolute;inset:0;cursor:crosshair}button[aria-pressed=true]{background:#14181d;color:#fff}#ed{position:relative;height:400px;border:1px solid #aeb6bf;border-radius:5px;overflow:hidden;touch-action:none}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0}
+button,input{min-height:36px;padding:5px 11px;border:1px solid #aeb6bf;border-radius:5px;background:#fff;font:inherit;color:inherit}
+button{cursor:pointer}button:not([aria-pressed=true]):hover{background:#f4f6f7}input{flex:1;min-width:180px}
+:focus-visible{outline:3px solid #7fb2e5;outline-offset:1px}#msg{margin:7px 0 0;min-height:20px;color:#565f69}#msg.bad{color:#a33a00}
+</style></head><body>
+<div id="ed"></div>
+<div class="bar"><button id="end" aria-pressed="false">Mark a chain end</button><button id="tidy">Tidy up</button>
+<input id="txt" aria-label="Paste SMILES" placeholder="Paste SMILES from ChemDraw, e.g. *CC(*)c1ccccc1"><button id="load">Load</button></div>
+<p id="msg" role="status"></p>
+<script src="openchemlib.js"></script>
+<script>
+const $=q=>document.querySelector(q),ANY=1;let shade=null,ED,started=null,timer;
+const post=(type,d)=>parent.postMessage({isStreamlitMessage:true,type:"streamlit:"+type,...d},"*");
+const size=()=>post("setFrameHeight",{height:document.body.scrollHeight+4});
+const say=(t,bad)=>{$("#msg").textContent=t;$("#msg").className=bad?"bad":"";size()};
+function out(){const m=ED.getMolecule();if(!m.getAllAtoms())return {smiles:"",ends:0,atoms:0};
+  const c=m.getCompactCopy(),s=c.toIsomericSmiles();return {smiles:s,ends:(s.match(/\*/g)||[]).length,atoms:c.getAllAtoms()}}
+function changed(){redraw();clearTimeout(timer);timer=setTimeout(()=>{let v;try{v=out()}catch(e){return say("This drawing could not be read.",true)}
+  if(!v.atoms)say("Nothing is drawn yet.",true);else if(v.ends===2)say("Polymer repeat unit: two chain ends found.");
+  else if(v.ends===0)say("No chain ends, so this is treated as a single molecule.");
+  else say("A repeat unit needs exactly two chain ends. This drawing has "+v.ends+".",true);
+  post("setComponentValue",{value:v,dataType:"json"})},350)}
+{const write=CanvasRenderingContext2D.prototype.fillText;CanvasRenderingContext2D.prototype.fillText=function(t,...r){if(t==="unknown chirality"||t==="?")return;return write.call(this,t,...r)}}
+/* chain ends: which atoms they are, a level backbone, and ( )n drawn over the editor */
+function endsOf(m){m.ensureHelperArrays(OCL.Molecule.cHelperNeighbours);const n=q=>(q.toIsomericSmiles().match(/\*/g)||[]).length,all=n(m),o=[];if(all)for(let i=0;i<m.getAllAtoms()&&o.length<all;i++){if(m.getAllConnAtoms(i)>1)continue;const c=m.getCompactCopy();c.setFragment(true);c.setAtomQueryFeature(i,ANY,false);if(n(c)<all)o.push(i)}return o}
+function level(m){let e=endsOf(m);if(e.length!==2)return m;m.ensureHelperArrays(OCL.Molecule.cHelperRings);const kind=i=>{const n=m.getConnAtom(i,0);return [m.getAtomicNo(n)===6?1:0,m.getAllConnAtoms(n)]},[p,q]=e.map(kind);if(p[0]>q[0]||p[0]===q[0]&&p[1]>q[1])e=[e[1],e[0]];
+  const N=m.getAllAtoms(),X=i=>m.getAtomX(i),Y=i=>m.getAtomY(i),put=(i,x,y)=>{m.setAtomX(i,x);m.setAtomY(i,y)},near=i=>[...Array(m.getAllConnAtoms(i)).keys()].map(k=>m.getConnAtom(i,k)),from={[e[0]]:-1},todo=[e[0]];
+  while(todo.length){const i=todo.shift();for(const j of near(i))if(!(j in from)){from[j]=i;todo.push(j)}}const path=[];for(let i=e[1];i!==-1;i=from[i])path.unshift(i);
+  if(path.some(i=>m.isRingAtom(i))){const [l,r]=e,t=-Math.atan2(Y(r)-Y(l),X(r)-X(l)),c=Math.cos(t),s=Math.sin(t),P=[...Array(N).keys()].map(i=>[c*X(i)-s*Y(i),s*X(i)+c*Y(i)]),y0=P[l][1],f=P.reduce((q,p)=>q+p[1]-y0,0)>0?-1:1;P.forEach((p,i)=>put(i,p[0],y0+f*(p[1]-y0)));return m}
+  const L=Math.hypot(X(path[1])-X(path[0]),Y(path[1])-Y(path[0])),on=new Set(path),arm=(i,r)=>{const S=[r],seen=new Set([i,r]);for(const a of S)for(const j of near(a))if(!seen.has(j)){seen.add(j);S.push(j)}return S},arms=path.map(i=>near(i).filter(j=>!on.has(j)).map(j=>arm(i,j)).sort((a,b)=>b.length-a.length)),
+    w=k=>arms.reduce((s,a,i)=>s+(i%2===k?a.reduce((t,b)=>t+b.length,0):0),0),up=w(0)>w(1)?0:1,old=[...Array(N).keys()].map(i=>[X(i),Y(i)]);
+  path.forEach((i,k)=>{const x=k*L*.866,high=k%2===up,y=high?-L/4:L/4;put(i,x,y);const A=arms[k],dirs=A.length>1?[-Math.PI/2,Math.PI/2]:[high?-Math.PI/2:Math.PI/2];A.forEach((g,n)=>{const [u,v]=old[i],[a,b]=old[g[0]],t=dirs[n]-Math.atan2(b-v,a-u),c=Math.cos(t),s=Math.sin(t);for(const j of g){const [f,h]=old[j];put(j,x+c*(f-u)-s*(h-v),y+s*(f-u)+c*(h-v))}})});return m}
+function spots(m){const c=[...$("#ed").firstElementChild.shadowRoot.querySelectorAll("canvas")].at(-1).getBoundingClientRect(),h=$("#ed").getBoundingClientRect(),z=devicePixelRatio||1;return i=>[m.getAtomX(i)/z+c.left-h.left-$("#ed").clientLeft,m.getAtomY(i)/z+c.top-h.top-$("#ed").clientTop]}
+function brackets(){$("#over")?.remove();const m=ED.getMolecule().getCompactCopy(),e=endsOf(m),mark=!!shade;if(!mark&&e.length!==2)return;const at=spots(m);let h="";
+  if(e.length===2){const P=e.map(i=>{const [x,y]=at(i),[u,v]=at(m.getConnAtom(i,0)),d=Math.hypot(x-u,y-v)||1;return {x,y,ux:(x-u)/d,uy:(y-v)/d,mx:(x+u)/2,my:(y+v)/2,d}});
+    for(const p of P){const k=Math.max(p.d*1.05,20),b=p.d*.32,[ux,uy]=Math.abs(p.ux)>.7?[Math.sign(p.ux),0]:Math.abs(p.uy)>.7?[0,Math.sign(p.uy)]:[p.ux,p.uy],q=(s,t)=>`${(p.mx-uy*s+ux*t).toFixed(1)} ${(p.my+ux*s+uy*t).toFixed(1)}`;h+=`<circle cx="${p.x}" cy="${p.y}" r="8.5" fill="#fff"/><path d="M${(p.mx).toFixed(1)} ${(p.my).toFixed(1)}L${(p.x+p.ux*2).toFixed(1)} ${(p.y+p.uy*2).toFixed(1)}" stroke="#000" stroke-width="1.3"/><path d="M${q(-k,-b*.5)}Q${q(0,b)} ${q(k,-b*.5)}" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round"/>`}
+    const r=P[0].x>P[1].x?P[0]:P[1],k=Math.max(r.d*1.05,20);h+=`<text x="${r.mx+6}" y="${r.my+k+8}" font="Arial" font-family="Arial" font-style="italic" font-size="17">n</text>`}
+  if(mark)for(let i=0;i<m.getAllAtoms();i++)if(m.getAllConnAtoms(i)===1){const [x,y]=at(i),on=e.includes(i);h+=`<circle cx="${x}" cy="${y}" r="13" fill="${on?"#2563eb":"none"}" fill-opacity=".25" stroke="#2563eb" stroke-width="2"/>`}
+  $("#ed").insertAdjacentHTML("beforeend",`<svg id="over" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:block;z-index:3">${h}</svg>`)}
+let guarded=false;function guard(){if(guarded)return;guarded=true;$("#ed").addEventListener("pointerdown",()=>{if(!shade)$("#over")?.remove()},true);for(const t of ["pointerup","pointercancel"])addEventListener(t,()=>setTimeout(redraw,60),true);addEventListener("resize",()=>setTimeout(redraw,120))}
+const redraw=()=>requestAnimationFrame(()=>{try{brackets()}catch(e){$("#over")?.remove()}});
+function put(m){m.setFragment(true);ED.setMolecule(m);ED.moleculeChanged();changed()}
+function fromText(t){const m=OCL.Molecule.fromSmiles(t);m.inventCoordinates();return level(m)}
+function start(s){if(ED)ED.destroy();$("#ed").innerHTML="";ED=new OCL.CanvasEditor($("#ed"),{initialMode:"molecule",initialFragment:true});ED.setOnChangeListener(e=>{if(e.type==="molecule")changed()});guard();put(fromText(s))}
+addEventListener("message",e=>{if(e.data.type!=="streamlit:render")return;const s=e.data.args.start;if(s!==started){started=s;start(s)}size()});
+$("#tidy").onclick=()=>{const m=ED.getMolecule().getCompactCopy();m.inventCoordinates();put(level(m))};
+$("#load").onclick=()=>{const t=$("#txt").value.trim();if(!t)return;try{put(fromText(t))}catch(e){say("That text is not a valid SMILES.",true)}};
+$("#txt").onkeydown=e=>{if(e.key==="Enter")$("#load").click()};
+/* press the button, then click an atom at the end of a branch */
+const stop=()=>{redraw();if(shade){shade.remove();shade=null}$("#end").setAttribute("aria-pressed","false")};
+$("#end").onclick=()=>{if(shade){stop();return changed()}$("#end").setAttribute("aria-pressed","true");
+  shade=document.createElement("div");shade.id="shade";$("#ed").append(shade);say("Click a circled atom to make it a chain end. A blue one is an end already, click it to undo.");redraw();
+  shade.onclick=e=>{const c=[...$("#ed").firstElementChild.shadowRoot.querySelectorAll("canvas")].at(-1).getBoundingClientRect(),z=devicePixelRatio||1;
+    const m=ED.getMolecule().getCompactCopy();m.ensureHelperArrays(OCL.Molecule.cHelperNeighbours);let best=-1,d=16;
+    for(let i=0;i<m.getAllAtoms();i++){const q=Math.hypot(m.getAtomX(i)/z+c.left-e.clientX,m.getAtomY(i)/z+c.top-e.clientY);if(q<d){d=q;best=i}}
+    if(best<0)return say("No atom there. Click closer to the end of a bond.",true);
+    if(m.getAllConnAtoms(best)!==1)return say("The chain end must be the last atom of a branch, with one bond.",true);
+    const was=endsOf(m).includes(best);m.setAtomicNo(best,6);m.setAtomCharge(best,0);m.setAtomQueryFeature(best,ANY,!was);stop();put(m)}};
+post("componentReady",{apiVersion:1});
+</script></body></html>
